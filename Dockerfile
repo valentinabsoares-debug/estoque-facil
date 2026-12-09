@@ -22,6 +22,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     APP_VERSION=${APP_VERSION}
 
+# Atualiza os pacotes do sistema para aplicar correções de segurança
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --system --create-home app
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
