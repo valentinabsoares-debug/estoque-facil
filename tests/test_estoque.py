@@ -14,6 +14,7 @@ from src.estoque import (
 
 # ── Fixtures ──────────────────────────────────────────────
 
+
 @pytest.fixture
 def estoque_vazio():
     return []
@@ -29,6 +30,7 @@ def estoque_exemplo():
 
 
 # ── Testes: adicionar produto ──────────────────────────────
+
 
 class TestAdicionarProduto:
     def test_adiciona_produto_valido(self, estoque_vazio):
@@ -67,6 +69,7 @@ class TestAdicionarProduto:
 
 # ── Testes: listar produtos ────────────────────────────────
 
+
 class TestListarProdutos:
     def test_lista_todos(self, estoque_exemplo):
         itens = listar_produtos(estoque_exemplo)
@@ -91,6 +94,7 @@ class TestListarProdutos:
 
 # ── Testes: atualizar quantidade ───────────────────────────
 
+
 class TestAtualizarQuantidade:
     def test_atualiza_com_sucesso(self, estoque_exemplo):
         pid = estoque_exemplo[0]["id"]
@@ -114,6 +118,7 @@ class TestAtualizarQuantidade:
 
 # ── Testes: remover produto ────────────────────────────────
 
+
 class TestRemoverProduto:
     def test_remove_com_sucesso(self, estoque_exemplo):
         pid = estoque_exemplo[0]["id"]
@@ -132,6 +137,7 @@ class TestRemoverProduto:
 
 # ── Testes: estoque baixo ──────────────────────────────────
 
+
 class TestEstoqueBaixo:
     def test_detecta_estoque_baixo(self, estoque_exemplo):
         # Boné tem 3 unidades
@@ -149,6 +155,7 @@ class TestEstoqueBaixo:
 
 
 # ── Testes: valor total ────────────────────────────────────
+
 
 class TestValorTotalEstoque:
     def test_calculo_correto(self, estoque_exemplo):

@@ -34,5 +34,5 @@ EXPOSE 5000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=5 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2).status == 200 else 1)"
 
-# gunicorn (servidor de produção) em vez do servidor de desenvolvimento do Flask
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--access-logfile", "-", "run:app"]
+# gunicorn (produção). 1 worker + threads: as métricas Prometheus ficam num único processo
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--access-logfile", "-", "run:app"]

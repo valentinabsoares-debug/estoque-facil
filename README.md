@@ -1,227 +1,154 @@
-~ Estoque Fácil
+# 📦 Estoque Fácil
 
 [![CI](https://github.com/valentinabsoares-debug/estoque-facil/actions/workflows/ci.yml/badge.svg)](https://github.com/valentinabsoares-debug/estoque-facil/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11+-blue)
-![Versão](https://img.shields.io/badge/versão-1.0.0-green)
+![Python](https://img.shields.io/badge/python-3.12-blue)
 ![Licença](https://img.shields.io/badge/licença-MIT-lightgrey)
 
----
+API REST de controle de estoque para microempreendedores (Flask + PostgreSQL via Supabase), com pipeline completo de **CI/CD + DevSecOps** e **observabilidade** (Prometheus + Grafana).
 
-O Problema
-
-Microempreendedores — como vendedores de roupas, artesãos, revendedores e donos de pequenos comércios — frequentemente perdem o controle do próprio estoque por falta de uma ferramenta simples e gratuita. Planilhas são complexas e sistemas pagos são caros. O resultado são produtos em falta, compras desnecessárias e prejuízo financeiro.
-
-A Solução
-
-**Estoque Fácil** é um aplicativo de linha de comando (CLI) gratuito, leve e sem necessidade de internet, que permite cadastrar produtos, controlar quantidades, receber alertas de estoque baixo e visualizar o valor total do estoque — tudo em segundos, diretamente no terminal.
+**Integrante:** Valentina B. Soares — Matrícula 22507363
 
 ---
 
-Público-alvo
+## O problema e a solução
 
-- Vendedores autônomos e revendedores
-- Artesãos e produtores independentes
-- Donos de pequenos comércios e microempreendedores individuais (MEI)
+Vendedores autônomos, artesãos e donos de pequenos comércios perdem o controle do estoque por falta de uma ferramenta simples e gratuita: planilhas são trabalhosas e sistemas pagos são caros. O **Estoque Fácil** expõe uma API para cadastrar produtos, atualizar quantidades, receber alertas de estoque baixo e calcular o valor total do estoque.
 
----
+## Arquitetura
 
-Funcionalidades
+```mermaid
+flowchart LR
+    Cliente[Cliente HTTP] --> API[API Flask<br/>gunicorn :5000]
+    API --> DB[(Supabase<br/>PostgreSQL)]
+    API -- /metrics --> PROM[Prometheus :9090]
+    PROM --> GRAF[Grafana :3000<br/>Dashboard]
+    API -- logs JSON stdout --> LOGS[docker logs]
+```
 
-| Funcionalidade | Descrição |
+| Componente | Função |
 |---|---|
-| Adicionar produto | Cadastra nome, quantidade, preço e categoria |
-| Listar produtos | Exibe todos os produtos ou filtra por categoria |
-| Atualizar quantidade | Edita a quantidade de um produto pelo ID |
-| Remover produto | Remove um produto do estoque |
-| Estoque baixo | Alerta produtos abaixo de um limite configurável |
-| Valor total | Calcula o valor total do estoque |
+| `app/` | API Flask (factory `create_app`), modelos de acesso ao Supabase e instrumentação |
+| `app/observability.py` | Métricas Prometheus (`/metrics`) e logs estruturados em JSON |
+| `Dockerfile` | Imagem multi-stage, usuário não-root, healthcheck |
+| `docker-compose.yml` | Sobe a API (config via variáveis/Secrets, sem senhas no código) |
+| `docker-compose.monitoring.yml` | Adiciona Prometheus e Grafana com dashboard provisionado |
+| `.github/workflows/ci.yml` | Lint, testes, SAST e scans de vulnerabilidade |
+| `.github/workflows/cd.yml` | Publicação no GHCR, deploy em homologação e rollback |
 
-Os dados são salvos automaticamente em um arquivo `estoque.json` na pasta do projeto.
+### Endpoints
 
----
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/health` | Saúde e versão da aplicação |
+| GET/POST | `/produtos` | Lista / cria produtos |
+| GET/PUT/DELETE | `/produtos/<id>` | Busca / atualiza quantidade / remove |
+| GET | `/alertas/estoque-baixo` | Produtos com quantidade ≤ estoque mínimo |
+| GET | `/relatorio/valor-total` | Valor total do estoque |
+| GET | `/metrics` | Métricas no formato Prometheus |
 
-Tecnologias
+## Pipeline
 
-- **Python 3.11+** — linguagem principal
-- **Pytest** — testes automatizados
-- **Ruff** — linting e análise estática
-- **GitHub Actions** — integração contínua (CI)
+```mermaid
+flowchart LR
+    C[Commit / PR] --> L[Ruff + Pytest]
+    C --> S[SAST: Bandit]
+    C --> D[Trivy: dependências e segredos]
+    L --> I[Build + Trivy na imagem]
+    I --> M[Merge na main]
+    M --> T[Tag vX.Y.Z]
+    T --> B[Build + push GHCR<br/>tags semânticas]
+    B --> H[Deploy homologação]
+    H --> K{Health check OK?}
+    K -- sim --> G[Grafana mostra<br/>tráfego e latência]
+    K -- não --> R[Rollback automático<br/>versão anterior]
+```
 
-Sem dependências externas para a aplicação em si — apenas a biblioteca padrão do Python.
+**CI** (`ci.yml`, a cada push/PR): lint (Ruff), testes (Pytest), SAST (Bandit), scan de dependências/segredos (Trivy `fs`) e scan da imagem Docker (Trivy). Falhas HIGH/CRITICAL com correção disponível quebram o pipeline.
 
----
+**CD** (`cd.yml`, ao publicar a tag `vX.Y.Z`): build e push da imagem no GHCR com versionamento semântico (`1.2.3`, `1.2`, `latest`), deploy em ambiente de homologação simulado (runner do GitHub Actions com `docker compose`), smoke test em `/health` e **rollback automático** para a versão anterior se falhar. Também é possível fazer **rollback manual** em *Actions → CD → Run workflow* informando `rollback_version`.
 
-Instalação
+### Segredos
 
-**Pré-requisito:** Python 3.11 ou superior instalado.
+Nada sensível fica no código. `SUPABASE_URL` e `SUPABASE_KEY` ficam em *Settings → Secrets and variables → Actions* (ambiente `homologacao`); localmente vêm do `.env` (ignorado pelo Git). O `.env.example` mostra só os nomes das variáveis. O Trivy também procura segredos vazados no código a cada execução.
+
+## Como executar localmente
+
+Pré-requisitos: Docker e Docker Compose, e um projeto no Supabase com a tabela `produtos` (`id`, `nome`, `quantidade`, `preco`, `estoque_minimo`).
 
 ```bash
-# 1. Clonar o repositório
 git clone https://github.com/valentinabsoares-debug/estoque-facil.git
 cd estoque-facil
+cp .env.example .env        # preencha SUPABASE_URL, SUPABASE_KEY e GRAFANA_PASSWORD
 
-# 2. Criar um ambiente virtual (Opcional)
-python -m venv .venv
-source .venv/bin/activate        # Linux/macOS
-.venv\Scripts\activate           # Windows
+# API + Prometheus + Grafana
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
+```
 
-# 3. Instalar as dependências de desenvolvimento
+- API: http://localhost:5000/health
+- Grafana: http://localhost:3000 (dashboard **Estoque Fácil - Observabilidade** já provisionado)
+- Prometheus: http://localhost:9090
+
+Gerar tráfego para ver o dashboard reagir:
+
+```bash
+for i in $(seq 1 200); do curl -s localhost:5000/produtos > /dev/null; curl -s localhost:5000/rota-inexistente > /dev/null; done
+```
+
+O dashboard exibe **latência** (p95 e média por rota), **tráfego** (req/s), **taxa de erros** (5xx) e **consumo de recursos** (CPU e memória).
+
+### Desenvolvimento e testes
+
+```bash
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
-
----
-
-Execução
-
-```bash
-python main.py
-```
-
-Você verá o menu interativo:
-
-```
-═══════════════════════════════════════════════════════
-             ESTOQUE FÁCIL  v1.0.0
-    Controle de estoque para microempreendedores
-═══════════════════════════════════════════════════════
-
-───────────────────────────────────────────────────────
-  [1] Adicionar produto
-  [2] Listar produtos
-  [3] Atualizar quantidade
-  [4] Remover produto
-  [5] Produtos com estoque baixo
-  [6] Valor total do estoque
-  [0] Sair
-───────────────────────────────────────────────────────
-  Escolha uma opção:
-```
-
----
-
-Rodando os Testes
-
-```bash
-pytest -v
-```
-
-Saída esperada: **21 testes passando**, cobrindo cenários de sucesso, entradas inválidas e casos limite.
-
-```
-tests/test_estoque.py::TestAdicionarProduto::test_adiciona_produto_valido PASSED
-tests/test_estoque.py::TestAdicionarProduto::test_nome_vazio_levanta_erro PASSED
-tests/test_estoque.py::TestAdicionarProduto::test_quantidade_negativa_levanta_erro PASSED
-...
-21 passed in 0.XX s
-```
-
----
-
-Rodando o Lint
-
-```bash
 ruff check .
+pytest -v
+bandit -r app src -ll
 ```
 
-Nenhum problema deve ser reportado. Para corrigir automaticamente o que for possível:
+## Versionamento e rollback
+
+Usamos [Versionamento Semântico](https://semver.org/lang/pt-BR/). Para lançar: atualize o `CHANGELOG.md` e publique a tag.
 
 ```bash
-ruff check . --fix
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
----
+## Relatório simplificado de riscos / post-mortem
 
-Estrutura do Projeto
+**Incidente:** após a Fase 2 o repositório ficou com a API quebrada: `app/__init__.py` e `app/routes.py` estavam ausentes (renomeados com erro de digitação, `_init_` e `routs`), o que impedia a importação do app, a execução dos testes de rotas e a subida do container. Havia também arquivos de outro exercício (Pokédex), dependências duplicadas e anotações de comandos git versionadas como se fossem código.
+
+**Causa raiz:** ausência de uma etapa que validasse a aplicação *completa* (importação da API + testes de rotas) como requisito para merge, e trabalho direto em arquivos de rascunho dentro do repositório.
+
+**Correção:** arquivos restaurados/recriados, lixo removido, dependências separadas em `requirements.txt` (dev) e `requirements-prod.txt` (produção), testes de rotas ampliados (36 testes).
+
+**Prevenção:** o CI agora bloqueia o merge se lint, testes, SAST ou scans falharem; recomenda-se ativar a proteção da branch `main` exigindo esses checks e revisão por Pull Request.
+
+| Risco | Impacto | Mitigação |
+|---|---|---|
+| Vazamento de credenciais do Supabase | Alto | GitHub Secrets, `.env` no `.gitignore`, Trivy `secret` no CI |
+| Dependência ou imagem base vulnerável | Alto | Trivy em dependências e imagem; `slim` + usuário não-root |
+| Deploy com defeito | Médio | Health check, rollback automático e manual, versões imutáveis no GHCR |
+| Indisponibilidade do Supabase | Médio | Health check/alertas no Grafana; logs JSON para diagnóstico |
+| Cardinalidade excessiva de métricas | Baixo | Métricas rotuladas pelo padrão da rota, não pela URL |
+
+## Estrutura do projeto
 
 ```
 estoque-facil/
-├── src/
-│   ├── __init__.py
-│   └── estoque.py          # Lógica de negócio
-├── tests/
-│   ├── __init__.py
-│   └── test_estoque.py     # Testes automatizados
-├── .github/
-│   └── workflows/
-│       └── ci.yml          # Pipeline GitHub Actions
-├── main.py                 # Interface CLI
-├── pyproject.toml          # Configuração e versão do projeto
-├── requirements.txt        # Dependências de desenvolvimento
+├── app/                      # API Flask (rotas, modelos, observabilidade)
+├── src/ + main.py            # CLI original (v1.0.0, persistência em JSON)
+├── tests/                    # Testes unitários e de rotas
+├── observability/            # Prometheus e Grafana (dashboard provisionado)
+├── .github/workflows/        # ci.yml e cd.yml
+├── Dockerfile
+├── docker-compose.yml
+├── docker-compose.monitoring.yml
+├── run.py
 ├── CHANGELOG.md
-├── LICENSE
-├── .gitignore
 └── README.md
 ```
 
----
+## Licença
 
-Pipeline CI (GitHub Actions)
-
-A cada `push` ou `pull request` para a branch `main`, a pipeline executa automaticamente:
-
-1. Checkout do código
-2. Configuração do Python 3.11
-3. Instalação das dependências
-4. **Linting com Ruff**
-5. **Testes com Pytest**
-
----
-
-Versão
-
-**1.0.0** — Consulte o [CHANGELOG.md](CHANGELOG.md) para o histórico de mudanças.
-
----
-
-Autor
-
-**Valentina B. Soares**
-- GitHub: [@valentinabsoares-debug](https://github.com/valentinabsoares-debug)
-
----
-
-Repositório
-
-[https://github.com/valentinabsoares-debug/estoque-facil](https://github.com/valentinabsoares-debug/estoque-facil)
-
----
-
-## 📄 Licença
-
-Este projeto está licenciado sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para detalhes.
-
-
-# 📦 Estoque Fácil
-
-Aplicação de controle de estoque com API REST em Flask e banco de dados PostgreSQL via Supabase.
-
-## 👤 Integrante
-- Valentina B. Soares — Matrícula 22507363
-
-## 🛠️ Stack
-- Python 3.11 + Flask
-- Supabase (PostgreSQL)
-- pytest
-- GitHub Actions (CI)
-- Render (Deploy)
-
-## 🔗 Links
-- **Repositório:** https://github.com/seu-usuario/estoque-facil
-- **Deploy:** https://estoque-facil.onrender.com
-
-## ▶️ Como rodar localmente
-1. Clone o repositório
-2. Crie um arquivo `.env` com `SUPABASE_URL` e `SUPABASE_KEY`
-3. `pip install -r requirements.txt`
-4. `python run.py`
-
-## 📡 Endpoints
-| Método | Rota | Descrição |
-|---|---|---|
-| GET | /produtos | Lista todos os produtos |
-| POST | /produtos | Cadastra novo produto |
-| GET | /produtos/:id | Busca produto por ID |
-| PATCH | /produtos/:id/quantidade | Atualiza quantidade |
-| DELETE | /produtos/:id | Remove produto |
-| GET | /alertas/estoque-baixo | Produtos abaixo do mínimo |
-| GET | /relatorio/valor-total | Valor total do estoque |
+MIT. Veja [LICENSE](LICENSE).
